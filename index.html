@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام عماد صموئيل للتحصيل المدرسي</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', sans-serif; background-color: #f1f5f9; }
+        .card-shadow { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+        .table-container { max-height: 60vh; overflow: auto; }
+        .sticky-head { position: sticky; top: 0; z-index: 10; }
+        .page { display: none; }
+        .page.active { display: block; }
+        
+        /* إعدادات الطباعة */
+        #printArea { display: none; }
+        @media print {
+            body * { visibility: hidden; }
+            #printArea, #printArea * { visibility: visible; }
+            #printArea { display: block; position: absolute; left: 0; top: 0; width: 100%; padding: 40px; }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <!-- ================= 1. شاشة التفعيل ================= -->
+    <div id="licenseScreen" class="hidden fixed inset-0 bg-gray-900 bg-opacity-95 z-50 flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl w-full max-w-md text-center">
+            <h2 class="text-2xl font-bold mb-2 text-gray-800">تفعيل النظام</h2>
+            <p class="text-gray-500 mb-6">الرجاء إدخال كود التفعيل المخصص لمدرستكم.</p>
+            <textarea id="licenseInput" class="w-full p-3 border rounded-xl mb-4 text-center text-sm tracking-widest focus:ring-2 focus:ring-yellow-500 h-24" placeholder="ضع كود التفعيل هنا..."></textarea>
+            <button onclick="activateLicense()" class="w-full bg-yellow-500 text-white p-3 rounded-xl font-bold hover:bg-yellow-600 text-lg">تفعيل</button>
+            <p id="licenseError" class="text-red-500 mt-3 hidden font-semibold">كود التفعيل غير صحيح!</p>
+        </div>
+    </div>
+
+    <!-- ================= 2. إعداد كلمة مرور المدير ================= -->
+    <div id="adminSetupScreen" class="hidden fixed inset-0 bg-gray-900 bg-opacity-95 z-50 flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl w-full max-w-md text-center">
+            <h2 class="text-2xl font-bold mb-4 text-gray-800">إعداد صلاحيات المدير</h2>
+            <p class="text-gray-500 mb-6 text-sm">الرجاء إدخال كلمة مرور سرية خاصة بالمدير لحماية بيانات المدرسة.</p>
+            <input type="password" id="setupAdminPass" class="w-full p-3 border rounded-lg focus:ring-2 focus:ring-red-500 mb-4 text-center" placeholder="كلمة مرور المدير">
+            <button onclick="saveAdminPass()" class="w-full bg-blue-600 text-white p-3 rounded-lg font-bold hover:bg-blue-700">حفظ واستخدام البرنامج</button>
+        </div>
+    </div>
+
+    <!-- ================= 3. شاشة القفل (تسجيل الدخول) ================= -->
+    <div id="loginScreen" class="hidden fixed inset-0 bg-gray-900 bg-opacity-95 z-50 flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl w-full max-w-sm text-center">
+            <h2 class="text-2xl font-bold mb-2 text-gray-800">البرنامج محمي</h2>
+            <p class="text-gray-500 mb-6">الرجاء إدخال كلمة مرور المدير للدخول</p>
+            <input type="password" id="passwordInput" onkeydown="if(event.key==='Enter') tryLogin()" class="w-full p-3 border rounded-xl mb-4 text-center text-2xl tracking-widest focus:ring-2 focus:ring-blue-500" placeholder="••••">
+            <button onclick="tryLogin()" class="w-full bg-blue-600 text-white p-3 rounded-xl font-bold hover:bg-blue-700 text-lg">دخول</button>
+            <p id="loginError" class="text-red-500 mt-3 hidden font-semibold">كلمة المرور غير صحيحة!</p>
+        </div>
+    </div>
+
+    <!-- ================= التطبيق الرئيسي ================= -->
+    <div id="mainApp" class="max-w-6xl mx-auto hidden">
+        
+        <!-- الترويسة العلوية -->
+        <div class="bg-gradient-to-l from-blue-800 to-indigo-600 text-white p-4 rounded-2xl shadow-xl mb-6 flex flex-wrap justify-between items-center gap-4">
+            <div class="flex items-center gap-3 cursor-pointer" onclick="navigate('dashboard')">
+                <img id="headerLogo" src="" class="h-12 w-12 object-contain rounded-full bg-white p-1 hidden">
+                <div>
+                    <h1 class="text-xl md:text-2xl font-extrabold">نظام عماد صموئيل للتحصيل</h1>
+                    <p class="text-blue-200 text-sm" id="headerSchoolInfo">مدرسة ... - إدارة ...</p>
+                </div>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="navigate('dashboard')" class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg font-bold transition">🏠 الرئيسية</button>
+                <button onclick="openOwnerTools()" id="ownerTabBtn" class="bg-green-600 hover:bg-green-700 px-4 py-2 rounded-lg font-bold transition hidden">👑 المالك</button>
+            </div>
+        </div>
+
+        <!-- ====== صفحة لوحة التحكم (الرئيسية) ====== -->
+        <div id="page-dashboard" class="page active">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div onclick="navigate('add')" class="bg-white p-8 rounded-2xl card-shadow text-center cursor-pointer hover:-translate-y-2 transition border-t-4 border-blue-500">
+                    <div class="text-6xl mb-4">➕</div>
+                    <h3 class="text-xl font-bold text-gray-800">إضافة طالب جديد</h3>
+                    <p class="text-gray-500 text-sm mt-1">تسجيل طلاب جدد وتسديد مصروفاتهم</p>
+                </div>
+                <div onclick="navigate('search')" class="bg-white p-8 rounded-2xl card-shadow text-center cursor-pointer hover:-translate-y-2 transition border-t-4 border-green-500">
+                    <div class="text-6xl mb-4">🔍</div>
+                    <h3 class="text-xl font-bold text-gray-800">البحث والتعديل</h3>
+                    <p class="text-gray-500 text-sm mt-1">بحث بالاسم، تعديل البيانات، طباعة إفادات</p>
+                </div>
+                <div onclick="navigate('stats')" class="bg-white p-8 rounded-2xl card-shadow text-center cursor-pointer hover:-translate-y-2 transition border-t-4 border-indigo-500">
+                    <div class="text-6xl mb-4">📊</div>
+                    <h3 class="text-xl font-bold text-gray-800">الإحصائيات المالية</h3>
+                    <p class="text-gray-500 text-sm mt-1">إجمالي المحصل والمتبقي لكل فصل</p>
+                </div>
+                <div onclick="navigate('settings')" class="bg-white p-8 rounded-2xl card-shadow text-center cursor-pointer hover:-translate-y-2 transition border-t-4 border-gray-500">
+                    <div class="text-6xl mb-4">⚙️</div>
+                    <h3 class="text-xl font-bold text-gray-800">الإعدادات</h3>
+                    <p class="text-gray-500 text-sm mt-1">بيانات المدرسة، شعار، رسائل الواتساب</p>
+                </div>
+                <div onclick="exportToExcel()" class="bg-white p-8 rounded-2xl card-shadow text-center cursor-pointer hover:-translate-y-2 transition border-t-4 border-emerald-500">
+                    <div class="text-6xl mb-4">📄</div>
+                    <h3 class="text-xl font-bold text-gray-800">تصدير Excel</h3>
+                    <p class="text-gray-500 text-sm mt-1">تنزيل كشف التحصيل بالكامل</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ====== صفحة إضافة طالب ====== -->
+        <div id="page-add" class="page">
+            <div class="bg-white p-6 rounded-2xl card-shadow mb-6">
+                <h3 class="text-xl font-bold mb-6 text-gray-800 border-r-4 border-blue-600 pr-4">➕ إضافة طالب جديد / تسديد مصروفات</h3>
+                
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+                    <input type="text" id="studentName" onkeydown="handleEnter(event,'studentClass')" class="p-3 border rounded-lg" placeholder="اسم الطالب">
+                    <select id="studentClass" onkeydown="handleEnter(event,'studentPhone')" class="p-3 border rounded-lg bg-white">
+                        <option value="KG1">KG1</option><option value="KG2">KG2</option>
+                        <option value="أولى ب">أولى ب</option><option value="ثانية ب">ثانية ب</option><option value="ثالثة ب">ثالثة ب</option>
+                        <option value="رابعة ب">رابعة ب</option><option value="خامسة ب">خامسة ب</option><option value="سادسة ب">سادسة ب</option>
+                        <option value="أولى ع">أولى ع</option><option value="ثانية ع">ثانية ع</option><option value="ثالثة ع">ثالثة ع</option>
+                        <option value="أولى ثانوي">أولى ثانوي</option><option value="ثانية ثانوي">ثانية ثانوي</option><option value="ثالثة ثانوي">ثالثة ثانوي</option>
+                    </select>
+                    <input type="text" id="studentPhone" onkeydown="handleEnter(event,'totalFees')" class="p-3 border rounded-lg" placeholder="رقم هاتف ولي الأمر (واتساب)">
+                    <input type="number" id="totalFees" onkeydown="handleEnter(event,'paymentType')" class="p-3 border rounded-lg" placeholder="إجمالي المصروفات">
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <select id="paymentType" onchange="togglePaymentFields()" class="p-3 border rounded-lg bg-white">
+                        <option value="كاش">كاش (دفعة واحدة)</option>
+                        <option value="قسط">أقساط (4 قسط)</option>
+                    </select>
+                </div>
+
+                <!-- حقول الكاش -->
+                <div id="cashField" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <input type="number" id="cashAmount" onkeydown="handleEnter(event,'cashCoupon')" class="p-3 border rounded-lg" placeholder="قيمة الكاش المدفوع">
+                    <input type="text" id="cashCoupon" onkeydown="handleEnter(event,'saveBtn')" class="p-3 border rounded-lg" placeholder="رقم القسيمة (كاش)">
+                </div>
+
+                <!-- حقول الأقساط -->
+                <div id="installmentsFields" class="hidden grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+                    <input type="number" id="ins1" onkeydown="handleEnter(event,'coupon1')" class="p-2 border rounded w-full" placeholder="قسط 1">
+                    <input type="text" id="coupon1" onkeydown="handleEnter(event,'ins2')" class="p-2 border rounded w-full" placeholder="قسيمة 1">
+                    <input type="number" id="ins2" onkeydown="handleEnter(event,'coupon2')" class="p-2 border rounded w-full" placeholder="قسط 2">
+                    <input type="text" id="coupon2" onkeydown="handleEnter(event,'ins3')" class="p-2 border rounded w-full" placeholder="قسيمة 2">
+                    <input type="number" id="ins3" onkeydown="handleEnter(event,'coupon3')" class="p-2 border rounded w-full" placeholder="قسط 3">
+                    <input type="text" id="coupon3" onkeydown="handleEnter(event,'ins4')" class="p-2 border rounded w-full" placeholder="قسيمة 3">
+                    <input type="number" id="ins4" onkeydown="handleEnter(event,'coupon4')" class="p-2 border rounded w-full" placeholder="قسط 4">
+                    <input type="text" id="coupon4" onkeydown="handleEnter(event,'saveBtn')" class="p-2 border rounded w-full" placeholder="قسيمة 4">
+                </div>
+
+                <button id="saveBtn" onclick="addStudent()" class="w-full md:w-auto bg-blue-600 text-white p-3 rounded-lg font-bold hover:bg-blue-700">حفظ وإضافة طالب آخر</button>
+            </div>
+        </div>
+
+        <!-- ====== صفحة البحث والتعديل ====== -->
+        <div id="page-search" class="page">
+            <div class="bg-white p-4 rounded-xl card-shadow mb-6 flex flex-wrap items-center gap-3">
+                <input type="text" id="searchInput" oninput="searchStudent()" class="p-2 border rounded-lg flex-grow" placeholder="🔍 ابحث بأي حرف من اسم الطالب لمعرفة رقمه المسلسل">
+                <button onclick="openEditModal()" class="bg-yellow-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-yellow-600">📝 تعديل طالب بالرقم</button>
+                <button onclick="showOverdueOnly()" id="overdueBtn" class="bg-red-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-red-600">🚫 المتأخرين فقط</button>
+            </div>
+            <div class="bg-white p-4 rounded-2xl card-shadow overflow-x-auto">
+                <div class="table-container">
+                    <table class="w-full text-sm text-right border-collapse">
+                        <thead class="bg-gray-800 text-white sticky-head">
+                            <tr>
+                                <th class="p-3">م</th><th class="p-3">الاسم</th><th class="p-3">الصف</th><th class="p-3">النوع</th>
+                                <th class="p-3">المصروفات</th><th class="p-3">المسدد</th><th class="p-3">المتبقي</th>
+                                <th class="p-3">قسائم</th><th class="p-3">إجراءات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="studentsTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ====== صفحة الإحصائيات ====== -->
+        <div id="page-stats" class="page">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                <div class="bg-white p-6 rounded-xl card-shadow border-r-4 border-indigo-500 text-center">
+                    <p class="text-sm text-gray-500 font-bold">إجمالي المصروفات المطلوبة</p>
+                    <p class="text-3xl font-black text-gray-800 mt-2" id="statTotalRequired">0 ج.م</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl card-shadow border-r-4 border-green-500 text-center">
+                    <p class="text-sm text-gray-500 font-bold">إجمالي المبالغ المحصلة</p>
+                    <p class="text-3xl font-black text-green-600 mt-2" id="statTotalCollected">0 ج.م</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl card-shadow border-r-4 border-red-500 text-center">
+                    <p class="text-sm text-gray-500 font-bold">إجمالي المتبقي (المتأخرات)</p>
+                    <p class="text-3xl font-black text-red-600 mt-2" id="statTotalRemaining">0 ج.م</p>
+                </div>
+            </div>
+            <div class="bg-white p-6 rounded-2xl card-shadow overflow-x-auto">
+                <h3 class="font-bold mb-4 text-lg">إحصائيات الفصول الدراسية</h3>
+                <table class="w-full text-right">
+                    <thead class="bg-gray-100">
+                        <tr><th class="p-3">الصف</th><th class="p-3">عدد الطلاب</th><th class="p-3">مسددي كاش</th><th class="p-3">مسددي أقساط</th><th class="p-3">إجمالي المتحصل</th><th class="p-3">إجمالي المتبقي</th></tr>
+                    </thead>
+                    <tbody id="classStatsBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ====== صفحة الإعدادات ====== -->
+        <div id="page-settings" class="page">
+            <div class="bg-white p-6 rounded-2xl card-shadow mb-6">
+                <h3 class="text-lg font-bold mb-4 text-gray-800 border-r-4 border-gray-500 pr-4">بيانات المدرسة واللوجو</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div><label class="text-sm font-bold">اسم المدرسة</label><input type="text" id="schoolNameInput" class="w-full p-2 border rounded-lg" placeholder="مدرسة بيراميدز الخاصة"></div>
+                    <div><label class="text-sm font-bold">الإدارة التعليمية</label><input type="text" id="adminNameInput" class="w-full p-2 border rounded-lg" placeholder="إدارة المرج التعليمية"></div>
+                </div>
+                <div class="mb-4"><label class="text-sm font-bold">شعار المدرسة (اللوجو)</label><input type="file" id="logoInput" accept="image/*" onchange="uploadLogo()" class="w-full p-2 border rounded-lg"></div>
+                <button onclick="saveSchoolInfo()" class="bg-blue-600 text-white p-2 rounded-lg font-bold">حفظ بيانات المدرسة</button>
+            </div>
+            <div class="bg-white p-6 rounded-2xl card-shadow mb-6">
+                <h3 class="text-lg font-bold mb-4 text-gray-800 border-r-4 border-green-500 pr-4">قالب رسالة الواتساب للمتأخرين</h3>
+                <p class="text-xs text-gray-500 mb-2">استخدم {name} لاسم الطالب، و {remaining} للمبلغ المتبقي.</p>
+                <textarea id="whatsappMsgTemplate" rows="4" class="w-full p-2 border rounded-lg" placeholder="عزيزي ولي الأمر، الطالب {name} عليه متبقي بقيمة {remaining} ج.م. برجاء السداد."></textarea>
+                <button onclick="saveWhatsAppTemplate()" class="mt-2 bg-green-600 text-white p-2 rounded-lg font-bold">حفظ القالب</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة التعديل المطورة -->
+    <div id="editModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-40 flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white p-6 rounded-2xl shadow-2xl w-full max-w-2xl my-8">
+            <h3 class="text-xl font-bold mb-4 border-r-4 border-yellow-500 pr-4">تعديل بيانات طالب</h3>
+            <div id="editSearchBox">
+                <label class="text-sm font-bold">أدخل الرقم المسلسل للطالب</label>
+                <input type="number" id="editSerialInput" onkeydown="if(event.key==='Enter') loadStudentForEdit()" class="w-full p-3 border rounded-lg mb-4" placeholder="رقم الطالب في الكشف">
+                <button onclick="loadStudentForEdit()" class="w-full bg-blue-600 text-white p-3 rounded-lg font-bold">تحميل بيانات الطالب</button>
+            </div>
+            
+            <div id="editFormBox" class="hidden">
+                <p class="text-sm text-gray-500 mb-4">تعديل بيانات: <span id="editStudentNameLabel" class="font-bold text-blue-600"></span></p>
+                <input type="hidden" id="editStudentId">
+                
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-3">
+                    <input type="text" id="editName" class="p-2 border rounded" placeholder="الاسم">
+                    <select id="editClass" class="p-2 border rounded bg-white">
+                        <option value="KG1">KG1</option><option value="KG2">KG2</option>
+                        <option value="أولى ب">أولى ب</option><option value="ثانية ب">ثانية ب</option><option value="ثالثة ب">ثالثة ب</option>
+                        <option value="رابعة ب">رابعة ب</option><option value="خامسة ب">خامسة ب</option><option value="سادسة ب">سادسة ب</option>
+                        <option value="أولى ع">أولى ع</option><option value="ثانية ع">ثانية ع</option><option value="ثالثة ع">ثالثة ع</option>
+                        <option value="أولى ثانوي">أولى ثانوي</option><option value="ثانية ثانوي">ثانية ثانوي</option><option value="ثالثة ثانوي">ثالثة ثانوي</option>
+                    </select>
+                    <input type="text" id="editPhone" class="p-2 border rounded" placeholder="الهاتف">
+                    <input type="number" id="editTotalFees" class="p-2 border rounded" placeholder="إجمالي المصروفات">
+                </div>
+
+                <div class="mb-3">
+                    <select id="editPaymentType" onchange="toggleEditPaymentFields()" class="w-full p-2 border rounded bg-white">
+                        <option value="كاش">كاش</option><option value="قسط">قسط</option>
+                    </select>
+                </div>
+
+                <!-- حقول تعديل الكاش -->
+                <div id="editCashField" class="grid grid-cols-2 gap-3 mb-3">
+                    <input type="number" id="editCashAmount" class="p-2 border rounded" placeholder="قيمة الكاش">
+                    <input type="text" id="editCashCoupon" class="p-2 border rounded" placeholder="رقم القسيمة (كاش)">
+                </div>
+
+                <!-- حقول تعديل الأقساط -->
+                <div id="editInstallmentsFields" class="hidden grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+                    <input type="number" id="editIns1" class="p-2 border rounded" placeholder="قسط 1"><input type="text" id="editCoupon1" class="p-2 border rounded" placeholder="قسيمة 1">
+                    <input type="number" id="editIns2" class="p-2 border rounded" placeholder="قسط 2"><input type="text" id="editCoupon2" class="p-2 border rounded" placeholder="قسيمة 2">
+                    <input type="number" id="editIns3" class="p-2 border rounded" placeholder="قسط 3"><input type="text" id="editCoupon3" class="p-2 border rounded" placeholder="قسيمة 3">
+                    <input type="number" id="editIns4" class="p-2 border rounded" placeholder="قسط 4"><input type="text" id="editCoupon4" class="p-2 border rounded" placeholder="قسيمة 4">
+                </div>
+
+                <div class="flex gap-2 mt-4">
+                    <button onclick="saveEditedStudent()" class="flex-1 bg-green-600 text-white p-2 rounded-lg font-bold">حفظ التعديلات</button>
+                    <button onclick="deleteStudentFromEdit()" class="bg-red-500 text-white p-2 rounded-lg font-bold">حذف الطالب</button>
+                    <button onclick="closeEditModal()" class="bg-gray-300 text-gray-700 p-2 rounded-lg font-bold">إلغاء</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة المالك -->
+    <div id="ownerModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-40 flex items-center justify-center p-4">
+        <div class="bg-white p-6 rounded-2xl shadow-2xl w-full max-w-md">
+            <h3 class="text-xl font-bold mb-4">مولد أكواد البيع (للمالك)</h3>
+            <select id="licenseDays" class="w-full p-2 border rounded-lg mb-3">
+                <option value="2">نسخة تجريبية (يومان)</option>
+                <option value="90">اشتراك 3 أشهر (90 يوم)</option>
+                <option value="365">اشتراك سنة (365 يوم)</option>
+            </select>
+            <button onclick="generateKey()" class="w-full bg-green-600 text-white p-3 rounded-lg font-bold mb-2">توليد الكود</button>
+            <textarea id="generatedKey" class="w-full p-2 border-2 border-dashed border-green-400 rounded-lg text-center font-bold text-green-700 bg-white h-20" readonly placeholder="الكود سيظهر هنا"></textarea>
+            <button onclick="document.getElementById('ownerModal').classList.add('hidden')" class="w-full mt-2 bg-gray-300 text-gray-700 p-2 rounded-lg font-bold">إغلاق</button>
+        </div>
+    </div>
+
+    <!-- منطقة الطباعة (الإفادة) -->
+    <div id="printArea">
+        <div class="flex justify-between items-center mb-6">
+            <img id="printLogo" src="" class="h-16 w-16 object-contain hidden">
+            <div class="text-center flex-1">
+                <h1 class="text-xl font-bold" id="printAdmin">إدارة ... التعليمية</h1>
+                <h2 class="text-lg font-bold" id="printSchool">مدرسة ...</h2>
+            </div>
+            <div class="w-16"></div>
+        </div>
+        <h3 class="text-lg font-bold mt-4 text-center underline">إفـــــــــــــــــــــادة</h3>
+        <div class="text-lg leading-relaxed mt-8">
+            <p>تفيد إدارة المدرسة بأن التلميذ(ة): <span id="certName" class="font-bold border-b border-black"></span></p>
+            <p class="mt-4">بالصف: <span id="certClass" class="font-bold border-b border-black"></span></p>
+            <p class="mt-4">قد سدد مصروفاته الدراسية بقيمة: <span id="certPaid" class="font-bold border-b border-black"></span> ج.م</p>
+            <p class="mt-4">ومتبقي عليه: <span id="certRemain" class="font-bold border-b border-black"></span> ج.م</p>
+            <p class="mt-4">وذلك من أول شهر يوليو لهذا العام الدراسي الحالي، وهذه إفادة منا بذلك.</p>
+        </div>
+        <div class="mt-16 flex justify-around">
+            <div class="text-center">تحريراً في: <span id="certDate"></span></div>
+            <div class="text-center">مدير المدرسة<br><br>......................</div>
+        </div>
+    </div>
+
+    <script>
+        const OWNER_MASTER_KEY = "EMAD-OWNER";
+        let appData = {
+            schoolInfo: { name: "", admin: "", logo: "" },
+            students: [],
+            whatsappTemplate: "عزيزي ولي الأمر، الطالب {name} عليه متبقي بقيمة {remaining} ج.م. برجاء السداد. شكراً لتعاونكم.",
+            isOwner: false
+        };
+        let showOverdue = false;
+        let isLoggedIn = false;
+        let isOwnerLoggedIn = false;
+        let userPassword = '1234'; // افتراضي
+
+        function loadData() { 
+            const saved = localStorage.getItem('emad_collection_v7'); 
+            if (saved) appData = JSON.parse(saved); 
+            const pass = localStorage.getItem('emad_admin_pass');
+            if (pass) userPassword = pass;
+        }
+        function saveData() { localStorage.setItem('emad_collection_v7', JSON.stringify(appData)); }
+        function show(id) { document.getElementById(id).style.display = 'flex'; document.getElementById(id).classList.remove('hidden'); }
+        function hide(id) { document.getElementById(id).style.display = 'none'; document.getElementById(id).classList.add('hidden'); }
+
+        // ====== التنقل بزر Enter ======
+        function handleEnter(event, nextFieldId) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const nextField = document.getElementById(nextFieldId);
+                if (nextField) nextField.focus();
+            }
+        }
+
+        // ====== نظام التفعيل ======
+        function checkLicense() {
+            if (localStorage.getItem('emad_is_owner') === 'true') return true;
+            const expiry = localStorage.getItem('emad_license_expiry');
+            if (!expiry) return false;
+            if (new Date() > new Date(expiry)) { localStorage.removeItem('emad_license_expiry'); return false; }
+            return true;
+        }
+        function encodeBase64(str) { return btoa(encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x' + p1))); }
+        function decodeBase64(str) { return decodeURIComponent(atob(str).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')); }
+        function activateLicense() {
+            const input = document.getElementById('licenseInput').value.trim();
+            if (input === OWNER_MASTER_KEY) {
+                localStorage.setItem('emad_is_owner', 'true');
+                appData.isOwner = true; saveData(); location.reload(); return;
+            }
+            try {
+                const decoded = decodeBase64(input).split('').reverse().join('');
+                const parts = decoded.split('|');
+                if (parts.length === 2 && parts[0].startsWith("EMAD-LIC-")) {
+                    const expiry = parts[0].replace("EMAD-LIC-", "");
+                    if (new Date(expiry) > new Date()) {
+                        localStorage.setItem('emad_license_expiry', expiry);
+                        alert(`تم التفعيل بنجاح! صالح حتى: ${expiry}`); location.reload();
+                    } else { document.getElementById('licenseError').classList.remove('hidden'); }
+                } else { document.getElementById('licenseError').classList.remove('hidden'); }
+            } catch (e) { document.getElementById('licenseError').classList.remove('hidden'); }
+        }
+
+        function saveAdminPass() {
+            const pass = document.getElementById('setupAdminPass').value.trim();
+            if (pass.length < 4) { alert('كلمة المرور قصيرة.'); return; }
+            localStorage.setItem('emad_admin_pass', pass);
+            userPassword = pass;
+            checkAuth();
+        }
+
+        function tryLogin() {
+            const input = document.getElementById('passwordInput').value;
+            if (input === userPassword || input === OWNER_MASTER_KEY) {
+                isLoggedIn = true;
+                isOwnerLoggedIn = (input === OWNER_MASTER_KEY);
+                document.getElementById('loginError').classList.add('hidden');
+                checkAuth();
+            } else { document.getElementById('loginError').classList.remove('hidden'); }
+        }
+
+        function checkAuth() {
+            if (!checkLicense()) { show('licenseScreen'); hide('adminSetupScreen'); hide('loginScreen'); hide('mainApp'); return; }
+            hide('licenseScreen');
+            if (!localStorage.getItem('emad_admin_pass')) { show('adminSetupScreen'); hide('loginScreen'); hide('mainApp'); return; }
+            hide('adminSetupScreen');
+            
+            if (isLoggedIn) { hide('loginScreen'); show('mainApp'); initApp(); } 
+            else { show('loginScreen'); hide('mainApp'); }
+        }
+
+        function openOwnerTools() { 
+            if (!isOwnerLoggedIn && !appData.isOwner) { alert('هذه اللوحة للمالك فقط.'); return; }
+            document.getElementById('ownerModal').classList.remove('hidden'); 
+        }
+        function generateKey() {
+            const days = parseInt(document.getElementById('licenseDays').value);
+            const expiryDate = new Date(); expiryDate.setDate(expiryDate.getDate() + days);
+            const rawStr = `EMAD-LIC-${expiryDate.toISOString().split('T')[0]}|SCHOOL`;
+            document.getElementById('generatedKey').value = encodeBase64(rawStr.split('').reverse().join(''));
+        }
+
+        // ====== التنقل بين الصفحات ======
+        function navigate(pageName) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById(`page-${pageName}`).classList.add('active');
+            if (pageName === 'search') renderTable();
+            if (pageName === 'stats') renderStats();
+        }
+
+        // ====== بيانات المدرسة ======
+        function loadSchoolInfoUI() {
+            document.getElementById('schoolNameInput').value = appData.schoolInfo.name || '';
+            document.getElementById('adminNameInput').value = appData.schoolInfo.admin || '';
+            document.getElementById('whatsappMsgTemplate').value = appData.whatsappTemplate || '';
+            if (appData.schoolInfo.logo) {
+                document.getElementById('headerLogo').src = appData.schoolInfo.logo;
+                document.getElementById('headerLogo').classList.remove('hidden');
+            }
+            document.getElementById('headerSchoolInfo').innerText = `${appData.schoolInfo.name || 'مدرسة'} - ${appData.schoolInfo.admin || 'إدارة'}`;
+        }
+        function saveSchoolInfo() { appData.schoolInfo.name = document.getElementById('schoolNameInput').value.trim(); appData.schoolInfo.admin = document.getElementById('adminNameInput').value.trim(); saveData(); loadSchoolInfoUI(); alert("تم الحفظ."); }
+        function uploadLogo() { const file = document.getElementById('logoInput').files[0]; if (file) { const reader = new FileReader(); reader.onload = (e) => { appData.schoolInfo.logo = e.target.result; saveData(); loadSchoolInfoUI(); }; reader.readAsDataURL(file); } }
+        function saveWhatsAppTemplate() { appData.whatsappTemplate = document.getElementById('whatsappMsgTemplate').value; saveData(); alert("تم الحفظ."); }
+
+        // ====== إدارة الطلاب ======
+        function togglePaymentFields() { 
+            const type = document.getElementById('paymentType').value; 
+            document.getElementById('cashField').classList.toggle('hidden', type !== 'كاش'); 
+            document.getElementById('installmentsFields').classList.toggle('hidden', type !== 'قسط'); 
+        }
+        
+        function addStudent() {
+            const name = document.getElementById('studentName').value.trim();
+            const className = document.getElementById('studentClass').value;
+            const phone = document.getElementById('studentPhone').value.trim();
+            const totalFees = parseFloat(document.getElementById('totalFees').value) || 0;
+            const type = document.getElementById('paymentType').value;
+            if (!name || !totalFees) { alert("الرجاء إدخال الاسم والمصروفات"); return; }
+            
+            let paidAmount = 0, installments = [];
+            if (type === 'كاش') {
+                const amt = parseFloat(document.getElementById('cashAmount').value) || 0;
+                const cpn = document.getElementById('cashCoupon').value.trim();
+                paidAmount = amt;
+                if (amt > 0) installments.push({ amount: amt, coupon: cpn });
+            } else {
+                for (let i = 1; i <= 4; i++) {
+                    const amount = parseFloat(document.getElementById(`ins${i}`).value) || 0;
+                    const coupon = document.getElementById(`coupon${i}`).value.trim();
+                    if (amount > 0) { paidAmount += amount; installments.push({ amount, coupon }); }
+                }
+            }
+            
+            appData.students.push({ id: Date.now().toString(), name, className, phone, totalFees, paymentType: type, paidAmount, installments });
+            saveData();
+            
+            // مسح الحقول للإضافة من جديد والبقاء في نفس الصفحة
+            ['studentName','studentPhone','totalFees','cashAmount','cashCoupon','ins1','coupon1','ins2','coupon2','ins3','coupon3','ins4','coupon4'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('studentName').focus();
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('studentsTableBody');
+            tbody.innerHTML = '';
+            let list = showOverdue ? appData.students.filter(s => s.paidAmount < s.totalFees) : appData.students;
+            list.forEach((s) => {
+                const originalIndex = appData.students.indexOf(s) + 1;
+                const remaining = s.totalFees - s.paidAmount;
+                let rowColor = remaining <= 0 ? 'bg-green-50' : (s.paidAmount > 0 ? 'bg-yellow-50' : 'bg-red-50');
+                let coupons = s.installments.map(i => i.coupon).filter(c => c).join(' - ') || '-';
+                let actions = `<button onclick="prepareCertificate(${originalIndex - 1}); window.print();" class="bg-indigo-500 text-white px-2 py-1 rounded text-xs">طباعة إفادة</button>`;
+                if (remaining > 0 && s.phone) {
+                    let waPhone = s.phone.replace(/\D/g, '').replace(/^0/, '20');
+                    let waMsg = encodeURIComponent(appData.whatsappTemplate.replace('{name}', s.name).replace('{remaining}', remaining.toFixed(2)));
+                    actions += ` <a href="https://wa.me/${waPhone}?text=${waMsg}" target="_blank" class="bg-green-500 text-white px-2 py-1 rounded text-xs">واتساب</a>`;
+                }
+                tbody.innerHTML += `<tr class="border-b ${rowColor} hover:bg-gray-100"><td class="p-3 font-bold">${originalIndex}</td><td class="p-3 font-bold">${s.name}</td><td class="p-3">${s.className}</td><td class="p-3">${s.paymentType}</td><td class="p-3">${s.totalFees.toFixed(2)}</td><td class="p-3 text-green-600 font-bold">${s.paidAmount.toFixed(2)}</td><td class="p-3 text-red-600 font-bold">${remaining > 0 ? remaining.toFixed(2) : '0.00'}</td><td class="p-3 text-xs">${coupons}</td><td class="p-3 whitespace-nowrap">${actions}</td></tr>`;
+            });
+        }
+        function searchStudent() {
+            const term = document.getElementById('searchInput').value.trim().toLowerCase();
+            if (!term) { renderTable(); return; }
+            const found = appData.students.filter(s => s.name.toLowerCase().includes(term));
+            const tbody = document.getElementById('studentsTableBody');
+            tbody.innerHTML = '';
+            if(found.length === 0) { tbody.innerHTML = '<tr><td colspan="9" class="p-4 text-center text-gray-500">لا يوجد طالب بهذا الاسم</td></tr>'; return; }
+            found.forEach(s => {
+                const index = appData.students.indexOf(s) + 1;
+                tbody.innerHTML += `<tr class="bg-blue-50 border-b"><td class="p-3 font-bold text-blue-800">${index}</td><td class="p-3 font-bold">${s.name}</td><td colspan="7" class="p-3 text-gray-500">للتعديل، استخدم زر "تعديل طالب بالرقم" وأدخل الرقم ${index}</td></tr>`;
+            });
+        }
+        function showOverdueOnly() { showOverdue = !showOverdue; document.getElementById('overdueBtn').innerText = showOverdue ? "👁️ عرض الكل" : "🚫 المتأخرين فقط"; renderTable(); }
+
+        // ====== التعديل والحذف ======
+        function openEditModal() { document.getElementById('editModal').classList.remove('hidden'); document.getElementById('editSearchBox').classList.remove('hidden'); document.getElementById('editFormBox').classList.add('hidden'); document.getElementById('editSerialInput').value = ''; }
+        function closeEditModal() { document.getElementById('editModal').classList.add('hidden'); }
+        function toggleEditPaymentFields() {
+            const type = document.getElementById('editPaymentType').value;
+            document.getElementById('editCashField').classList.toggle('hidden', type !== 'كاش');
+            document.getElementById('editInstallmentsFields').classList.toggle('hidden', type !== 'قسط');
+        }
+        function loadStudentForEdit() {
+            const serial = parseInt(document.getElementById('editSerialInput').value);
+            if (!serial || serial < 1 || serial > appData.students.length) { alert("رقم مسلسل غير صحيح"); return; }
+            const s = appData.students[serial - 1];
+            document.getElementById('editSearchBox').classList.add('hidden');
+            document.getElementById('editFormBox').classList.remove('hidden');
+            document.getElementById('editStudentNameLabel').innerText = s.name;
+            document.getElementById('editStudentId').value = s.id;
+            document.getElementById('editName').value = s.name;
+            document.getElementById('editClass').value = s.className;
+            document.getElementById('editPhone').value = s.phone;
+            document.getElementById('editTotalFees').value = s.totalFees;
+            document.getElementById('editPaymentType').value = s.paymentType;
+            
+            if (s.paymentType === 'كاش') {
+                document.getElementById('editCashAmount').value = s.installments[0]?.amount || '';
+                document.getElementById('editCashCoupon').value = s.installments[0]?.coupon || '';
+            } else {
+                for(let i=1; i<=4; i++) {
+                    document.getElementById(`editIns${i}`).value = s.installments[i-1]?.amount || '';
+                    document.getElementById(`editCoupon${i}`).value = s.installments[i-1]?.coupon || '';
+                }
+            }
+            toggleEditPaymentFields();
+        }
+        function saveEditedStudent() {
+            const id = document.getElementById('editStudentId').value;
+            const s = appData.students.find(st => st.id === id);
+            if (s) {
+                s.name = document.getElementById('editName').value.trim();
+                s.className = document.getElementById('editClass').value;
+                s.phone = document.getElementById('editPhone').value.trim();
+                s.totalFees = parseFloat(document.getElementById('editTotalFees').value) || 0;
+                s.paymentType = document.getElementById('editPaymentType').value;
+                
+                let paidAmount = 0, installments = [];
+                if (s.paymentType === 'كاش') {
+                    const amt = parseFloat(document.getElementById('editCashAmount').value) || 0;
+                    const cpn = document.getElementById('editCashCoupon').value.trim();
+                    paidAmount = amt;
+                    if (amt > 0) installments.push({ amount: amt, coupon: cpn });
+                } else {
+                    for (let i = 1; i <= 4; i++) {
+                        const amount = parseFloat(document.getElementById(`editIns${i}`).value) || 0;
+                        const coupon = document.getElementById(`editCoupon${i}`).value.trim();
+                        if (amount > 0) { paidAmount += amount; installments.push({ amount, coupon }); }
+                    }
+                }
+                s.paidAmount = paidAmount;
+                s.installments = installments;
+                
+                saveData(); renderTable(); closeEditModal();
+            }
+        }
+        function deleteStudentFromEdit() { if (confirm("هل أنت متأكد من حذف هذا الطالب نهائياً؟")) { const id = document.getElementById('editStudentId').value; appData.students = appData.students.filter(s => s.id !== id); saveData(); renderTable(); closeEditModal(); } }
+
+        // ====== الإحصائيات ======
+        function renderStats() {
+            const totalReq = appData.students.reduce((sum, s) => sum + s.totalFees, 0);
+            const totalPaid = appData.students.reduce((sum, s) => sum + s.paidAmount, 0);
+            const totalRem = appData.students.reduce((sum, s) => sum + (s.totalFees - s.paidAmount > 0 ? s.totalFees - s.paidAmount : 0), 0);
+            document.getElementById('statTotalRequired').innerText = totalReq.toFixed(2) + " ج.م";
+            document.getElementById('statTotalCollected').innerText = totalPaid.toFixed(2) + " ج.م";
+            document.getElementById('statTotalRemaining').innerText = totalRem.toFixed(2) + " ج.م";
+            const classes = [...new Set(appData.students.map(s => s.className))];
+            const statsBody = document.getElementById('classStatsBody');
+            statsBody.innerHTML = '';
+            classes.forEach(c => {
+                const studs = appData.students.filter(s => s.className === c);
+                const cashCount = studs.filter(s => s.paymentType === 'كاش').length;
+                const insCount = studs.filter(s => s.paymentType === 'قسط').length;
+                const collected = studs.reduce((sum, s) => sum + s.paidAmount, 0);
+                const remaining = studs.reduce((sum, s) => sum + (s.totalFees - s.paidAmount > 0 ? s.totalFees - s.paidAmount : 0), 0);
+                statsBody.innerHTML += `<tr class="border-b"><td class="p-3 font-bold">${c}</td><td class="p-3">${studs.length}</td><td class="p-3">${cashCount}</td><td class="p-3">${insCount}</td><td class="p-3 text-green-600 font-bold">${collected.toFixed(2)}</td><td class="p-3 text-red-600 font-bold">${remaining.toFixed(2)}</td></tr>`;
+            });
+        }
+
+        // ====== الطباعة ======
+        function prepareCertificate(index) {
+            const s = appData.students[index];
+            if (!s) return;
+            document.getElementById('printAdmin').innerText = appData.schoolInfo.admin || 'إدارة ... التعليمية';
+            document.getElementById('printSchool').innerText = appData.schoolInfo.name || 'مدرسة ...';
+            if (appData.schoolInfo.logo) { document.getElementById('printLogo').src = appData.schoolInfo.logo; document.getElementById('printLogo').classList.remove('hidden'); } else { document.getElementById('printLogo').classList.add('hidden'); }
+            document.getElementById('certName').innerText = s.name;
+            document.getElementById('certClass').innerText = s.className;
+            document.getElementById('certPaid').innerText = s.paidAmount.toFixed(2);
+            document.getElementById('certRemain').innerText = (s.totalFees - s.paidAmount).toFixed(2);
+            document.getElementById('certDate').innerText = new Date().toLocaleDateString('ar-EG');
+        }
+
+        // ====== تصدير Excel ======
+        function exportToExcel() {
+            const data = appData.students.map((s, i) => ({ "م": i + 1, "الاسم": s.name, "الصف": s.className, "الهاتف": s.phone, "النوع": s.paymentType, "المصروفات": s.totalFees, "المسدد": s.paidAmount, "المتبقي": s.totalFees - s.paidAmount, "القسائم": s.installments.map(i => i.coupon).join(' - ') }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "كشف التحصيل");
+            XLSX.writeFile(wb, "كشف_التحصيل.xlsx");
+        }
+
+        // ====== تشغيل النظام ======
+        function initApp() { 
+            loadSchoolInfoUI(); 
+            if (isOwnerLoggedIn || appData.isOwner) document.getElementById('ownerTabBtn').classList.remove('hidden');
+            navigate('dashboard'); 
+        }
+        
+        loadData();
+        checkAuth();
+    </script>
+</body>
+</html>
